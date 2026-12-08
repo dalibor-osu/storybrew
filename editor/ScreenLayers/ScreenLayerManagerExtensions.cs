@@ -2,6 +2,7 @@
 using BrewLib.Util;
 using StorybrewEditor.ScreenLayers.Util;
 using StorybrewEditor.Storyboarding;
+using StorybrewEditor.Util;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -13,63 +14,50 @@ namespace StorybrewEditor.ScreenLayers
     {
         public static void OpenFolderPicker(this ScreenLayerManager screenLayerManager, string description, string initialValue, Action<string> callback)
         {
+            if (!checkDialogsAvailable(screenLayerManager)) return;
+
+            var owner = screenLayerManager.GetContext<Editor>().WindowHandle;
             screenLayerManager.AsyncLoading("Select a folder", () =>
             {
-                using (var dialog = new System.Windows.Forms.FolderBrowserDialog()
-                {
-                    Description = description,
-                    ShowNewFolderButton = true,
-                    SelectedPath = initialValue,
-                })
-                    if (dialog.ShowDialog(screenLayerManager.GetContext<Editor>().FormsWindow) == System.Windows.Forms.DialogResult.OK)
-                    {
-                        var path = dialog.SelectedPath;
-                        Program.Schedule(() => callback.Invoke(path));
-                    }
+                var path = PlatformDialogs.PickFolder(owner, description, initialValue);
+                if (path != null)
+                    Program.Schedule(() => callback.Invoke(path));
             });
         }
 
         public static void OpenFilePicker(this ScreenLayerManager screenLayerManager, string description, string initialValue, string initialDirectory, string filter, Action<string> callback)
         {
+            if (!checkDialogsAvailable(screenLayerManager)) return;
+
+            var owner = screenLayerManager.GetContext<Editor>().WindowHandle;
             screenLayerManager.AsyncLoading("Select a file", () =>
             {
-                using (var dialog = new System.Windows.Forms.OpenFileDialog()
-                {
-                    Title = description,
-                    RestoreDirectory = true,
-                    ShowHelp = false,
-                    FileName = initialValue,
-                    Filter = filter,
-                    InitialDirectory = initialDirectory != null ? Path.GetFullPath(initialDirectory) : string.Empty,
-                })
-                    if (dialog.ShowDialog(screenLayerManager.GetContext<Editor>().FormsWindow) == System.Windows.Forms.DialogResult.OK)
-                    {
-                        var path = dialog.FileName;
-                        Program.Schedule(() => callback.Invoke(path));
-                    }
+                var path = PlatformDialogs.PickFile(owner, description, initialValue, initialDirectory, filter);
+                if (path != null)
+                    Program.Schedule(() => callback.Invoke(path));
             });
         }
 
         public static void OpenSaveLocationPicker(this ScreenLayerManager screenLayerManager, string description, string initialValue, string extension, string filter, Action<string> callback)
         {
+            if (!checkDialogsAvailable(screenLayerManager)) return;
+
+            var owner = screenLayerManager.GetContext<Editor>().WindowHandle;
             screenLayerManager.AsyncLoading("Select a location", () =>
             {
-                using (var dialog = new System.Windows.Forms.SaveFileDialog()
-                {
-                    Title = description,
-                    RestoreDirectory = true,
-                    ShowHelp = false,
-                    FileName = initialValue,
-                    OverwritePrompt = true,
-                    DefaultExt = extension,
-                    Filter = filter,
-                })
-                    if (dialog.ShowDialog(screenLayerManager.GetContext<Editor>().FormsWindow) == System.Windows.Forms.DialogResult.OK)
-                    {
-                        var path = dialog.FileName;
-                        Program.Schedule(() => callback.Invoke(path));
-                    }
+                var path = PlatformDialogs.PickSaveLocation(owner, description, initialValue, extension, filter);
+                if (path != null)
+                    Program.Schedule(() => callback.Invoke(path));
             });
+        }
+
+        private static bool checkDialogsAvailable(ScreenLayerManager screenLayerManager)
+        {
+            if (PlatformDialogs.CanShowDialogs)
+                return true;
+
+            screenLayerManager.ShowMessage(PlatformDialogs.MissingDialogToolMessage);
+            return false;
         }
 
         public static void AsyncLoading(this ScreenLayerManager screenLayerManager, string message, Action action)

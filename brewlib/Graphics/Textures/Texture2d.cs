@@ -2,11 +2,11 @@
 using BrewLib.Util;
 using OpenTK;
 using OpenTK.Graphics;
+using Brewlib.Util;
 using OpenTK.Graphics.OpenGL;
+using SkiaSharp;
 using System;
 using System.Diagnostics;
-using System.Drawing;
-using System.Drawing.Imaging;
 using System.IO;
 
 namespace BrewLib.Graphics.Textures
@@ -30,7 +30,7 @@ namespace BrewLib.Graphics.Textures
             this.textureId = textureId;
         }
 
-        public override void Update(Bitmap bitmap, int x, int y, TextureOptions textureOptions)
+        public override void Update(SKBitmap bitmap, int x, int y, TextureOptions textureOptions)
         {
             if (bitmap.Width < 1 || bitmap.Height < 1)
                 throw new InvalidOperationException($"Invalid bitmap size: {bitmap.Width}x{bitmap.Height}");
@@ -43,10 +43,10 @@ namespace BrewLib.Graphics.Textures
             textureOptions = textureOptions ?? TextureOptions.Default;
             textureOptions.WithBitmap(bitmap, b =>
             {
-                var bitmapData = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-                GL.TexSubImage2D(TextureTarget.Texture2D, 0, x, y, bitmapData.Width, bitmapData.Height, OpenTK.Graphics.OpenGL.PixelFormat.Bgra, PixelType.UnsignedByte, bitmapData.Scan0);
+                GL.PixelStore(PixelStoreParameter.UnpackRowLength, b.RowBytes / 4);
+                GL.TexSubImage2D(TextureTarget.Texture2D, 0, x, y, b.Width, b.Height, OpenTK.Graphics.OpenGL.PixelFormat.Bgra, PixelType.UnsignedByte, b.GetPixels());
+                GL.PixelStore(PixelStoreParameter.UnpackRowLength, 0);
                 GL.Finish();
-                b.UnlockBits(bitmapData);
             });
 
             DrawState.CheckError("updating texture");
@@ -74,18 +74,18 @@ namespace BrewLib.Graphics.Textures
 
         #endregion
 
-        public static Bitmap LoadBitmap(string filename, ResourceContainer resourceContainer = null)
+        /// <summary>
+        /// Loads a BGRA bitmap with straight alpha from a file, or from the resource container if the file doesn't exist.
+        /// Returns null if it can't be found or decoded.
+        /// </summary>
+        public static SKBitmap LoadBitmap(string filename, ResourceContainer resourceContainer = null)
         {
-            try
+            if (File.Exists(filename))
             {
-                if (File.Exists(filename))
-                    return (Bitmap)Image.FromFile(filename, false);
-            }
-            catch (OutOfMemoryException)
-            {
-                // Dumb GDI+ shit
-                Trace.WriteLine($"Texture could not be loaded: {filename}");
-                return null;
+                var bitmap = BitmapHelper.Load(filename);
+                if (bitmap == null)
+                    Trace.WriteLine($"Texture could not be loaded: {filename}");
+                return bitmap;
             }
 
             if (resourceContainer == null) return null;
@@ -96,7 +96,7 @@ namespace BrewLib.Graphics.Textures
                     Trace.WriteLine($"Texture not found: {filename}");
                     return null;
                 }
-                return (Bitmap)Image.FromStream(stream, false);
+                return BitmapHelper.Load(stream);
             }
         }
 
@@ -148,7 +148,7 @@ namespace BrewLib.Graphics.Textures
             return new Texture2d(textureId, width, height, description);
         }
 
-        public static Texture2d Load(Bitmap bitmap, string description, TextureOptions textureOptions = null)
+        public static Texture2d Load(SKBitmap bitmap, string description, TextureOptions textureOptions = null)
         {
             if (bitmap == null) throw new ArgumentNullException(nameof(bitmap));
 
@@ -165,12 +165,13 @@ namespace BrewLib.Graphics.Textures
 
                 textureOptions.WithBitmap(bitmap, b =>
                 {
-                    var bitmapData = b.LockBits(new Rectangle(0, 0, textureWidth, textureHeight), ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-                    GL.TexImage2D(TextureTarget.Texture2D, 0, sRgb ? PixelInternalFormat.SrgbAlpha : PixelInternalFormat.Rgba, bitmapData.Width, bitmapData.Height, 0, OpenTK.Graphics.OpenGL.PixelFormat.Bgra, PixelType.UnsignedByte, bitmapData.Scan0);
+                    // Bitmaps larger than the maximum texture size are cropped
+                    GL.PixelStore(PixelStoreParameter.UnpackRowLength, b.RowBytes / 4);
+                    GL.TexImage2D(TextureTarget.Texture2D, 0, sRgb ? PixelInternalFormat.SrgbAlpha : PixelInternalFormat.Rgba, textureWidth, textureHeight, 0, OpenTK.Graphics.OpenGL.PixelFormat.Bgra, PixelType.UnsignedByte, b.GetPixels());
+                    GL.PixelStore(PixelStoreParameter.UnpackRowLength, 0);
                     if (textureOptions.GenerateMipmaps)
                         GL.GenerateMipmap(GenerateMipmapTarget.Texture2D);
                     GL.Finish();
-                    b.UnlockBits(bitmapData);
                 });
 
                 DrawState.CheckError("specifying texture");

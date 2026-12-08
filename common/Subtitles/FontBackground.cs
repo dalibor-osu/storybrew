@@ -1,6 +1,6 @@
-﻿using OpenTK;
+using OpenTK;
 using OpenTK.Graphics;
-using System.Drawing;
+using SkiaSharp;
 
 namespace StorybrewCommon.Subtitles
 {
@@ -11,9 +11,7 @@ namespace StorybrewCommon.Subtitles
         public bool Overlay => false;
         public Vector2 Measure() => Vector2.Zero;
 
-        public void Draw(Bitmap bitmap, Graphics textGraphics, Font font, StringFormat stringFormat, string text, float x, float y)
-        {
-            textGraphics.Clear(System.Drawing.Color.FromArgb(Color.ToArgb()));
-        }
+        public void Draw(SKBitmap bitmap, SKCanvas textCanvas, FontRenderer font, string text, float x, float y)
+            => textCanvas.Clear(new SKColor((uint)Color.ToArgb()));
     }
 }

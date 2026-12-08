@@ -18,7 +18,6 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Windows.Forms;
 
 namespace StorybrewEditor
 {
@@ -44,6 +43,7 @@ namespace StorybrewEditor
         [STAThread]
         public static void Main(string[] args)
         {
+            NativeLibraries.Register();
             mainThreadId = Thread.CurrentThread.ManagedThreadId;
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             //Environment.CurrentDirectory = Path.GetDirectoryName(Assembly.GetEntryAssembly().Location);
@@ -80,6 +80,9 @@ namespace StorybrewEditor
         {
             enableScheduling();
 
+#if WINDOWS
+            ClipboardHelper.Backend = new WinFormsClipboard();
+#endif
             Settings = new Settings();
             Updater.NotifyEditorRun();
 
@@ -92,7 +95,9 @@ namespace StorybrewEditor
                 Trace.WriteLine($"{getOSVersion()} / {window.WindowInfo}");
                 Trace.WriteLine($"graphics mode: {window.Context.GraphicsMode}");
 
+#if WINDOWS
                 window.Icon = new Icon(typeof(Program), "icon.ico");
+#endif
                 window.Resize += (sender, e) =>
                 {
                     editor.Draw(1);
@@ -108,13 +113,14 @@ namespace StorybrewEditor
 
         private static string getOSVersion()
         {
-            try
-            {
-                using (var registryKey = Registry.LocalMachine.OpenSubKey("Software\\Microsoft\\Windows NT\\CurrentVersion"))
-                    return (string)registryKey.GetValue("ProductName");
-            }
-            catch { }
-            return Environment.OSVersion.ToString();
+            if (OperatingSystem.IsWindows())
+                try
+                {
+                    using (var registryKey = Registry.LocalMachine.OpenSubKey("Software\\Microsoft\\Windows NT\\CurrentVersion"))
+                        return (string)registryKey.GetValue("ProductName");
+                }
+                catch { }
+            return RuntimeInformation.OSDescription;
         }
 
         private static DisplayDevice findDisplayDevice()
@@ -151,7 +157,11 @@ namespace StorybrewEditor
 #else
             var contextFlags = GraphicsContextFlags.ForwardCompatible;
 #endif
-            var primaryScreenArea = Screen.PrimaryScreen.WorkingArea;
+#if WINDOWS
+            var primaryScreenArea = System.Windows.Forms.Screen.PrimaryScreen.WorkingArea;
+#else
+            var primaryScreenArea = displayDevice.Bounds;
+#endif
 
             int windowWidth = 1366, windowHeight = 768;
             if (windowHeight >= primaryScreenArea.Height)
@@ -162,6 +172,11 @@ namespace StorybrewEditor
             }
             var window = new GameWindow(windowWidth, windowHeight, graphicsMode, Name, GameWindowFlags.Default, displayDevice, 2, 0, contextFlags);
             Trace.WriteLine($"Window dpi scale: {window.Height / (float)windowHeight}");
+
+            // OpenTK's X11 backend (used when SDL2 isn't installed) blocks when moving a window that isn't shown yet,
+            // and SDL2 centres new windows itself: let the window manager place it
+            if (!OperatingSystem.IsWindows())
+                return window;
 
             window.Location = new Point(
                 (int)(primaryScreenArea.Left + (primaryScreenArea.Width - window.Size.Width) * 0.5f),
@@ -394,7 +409,7 @@ namespace StorybrewEditor
             AppDomain.CurrentDomain.UnhandledException += (sender, e) => logError((Exception)e.ExceptionObject, crashPath, "crash", true);
 
             Trace.WriteLine($"CLR {Environment.Version} / {RuntimeEnvironment.GetRuntimeDirectory()}");
-            foreach (var p in Environment.GetEnvironmentVariable("path").Split(';').Where(p => p.Contains("\\dotnet\\")))
+            foreach (var p in (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator).Where(p => p.Contains($"{Path.DirectorySeparatorChar}dotnet")))
                 Trace.WriteLine($"  dotnet path {p}");
             Trace.WriteLine("");
         }
@@ -421,8 +436,8 @@ namespace StorybrewEditor
 
                     if (show)
                     {
-                        var result = MessageBox.Show($"An error occured:\n\n{e.Message} ({e.GetType().Name})\n\nClick Ok if you want to receive and invitation to a Discord server where you can get help with this problem.", FullName, MessageBoxButtons.OKCancel);
-                        if (result == DialogResult.OK) Process.Start(new ProcessStartInfo() { FileName = DiscordUrl, UseShellExecute = true });
+                        if (PlatformDialogs.ShowOkCancel($"An error occured:\n\n{e.Message} ({e.GetType().Name})\n\nClick Ok if you want to receive and invitation to a Discord server where you can get help with this problem.", FullName))
+                            Process.Start(new ProcessStartInfo() { FileName = DiscordUrl, UseShellExecute = true });
                     }
                 }
                 catch (Exception e2)

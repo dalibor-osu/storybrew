@@ -339,8 +339,9 @@ namespace StorybrewEditor.UserInterface.Components
                 {
                     writer.Write(field.Name);
                     ObjectSerializer.Write(writer, field.Value);
-                    ClipboardHelper.SetData(effectConfigFormat, stream);
                 }
+                writer.Flush();
+                ClipboardHelper.SetData(effectConfigFormat, stream.ToArray());
             }
         }
 
@@ -349,7 +350,11 @@ namespace StorybrewEditor.UserInterface.Components
             var changed = false;
             try
             {
-                using (var stream = (Stream)ClipboardHelper.GetData(effectConfigFormat))
+                var data = ClipboardHelper.GetData(effectConfigFormat);
+                if (data == null)
+                    return;
+
+                using (var stream = new MemoryStream(data))
                 using (var reader = new BinaryReader(stream))
                 {
                     var fieldCount = reader.ReadInt32();

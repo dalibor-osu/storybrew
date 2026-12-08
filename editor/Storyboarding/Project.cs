@@ -459,28 +459,12 @@ namespace StorybrewEditor.Storyboarding
 
         #region Assemblies
 
-        public static string GetRuntimeRefDirectory()
-        {
-            // C:\Program Files\dotnet\shared\Microsoft.NETCore.App\8.0.5 => C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\8.0.5\ref\net8.0
-            return Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", "..",
-                "packs",
-                "Microsoft.NETCore.App.Ref",
-                RuntimeEnvironment.GetSystemVersion().TrimStart('v'), // eg. 8.0.5
-                "ref",
-                "net" + RuntimeEnvironment.GetSystemVersion().Substring(1, 3) // eg. net8.0
-            );
-        }
-
-        private static readonly string[] netRuntimeAssemblies =
-            Directory.GetFiles(GetRuntimeRefDirectory(), "*.dll")
-            .Where(x => !Path.GetFileName(x).EndsWith(".Native.dll")).ToArray();
-
         private static readonly List<string> defaultAssemblies = new List<string>()
         {
-            typeof(System.Drawing.Bitmap).Assembly.Location, // System.Drawing.Common.dll
+            typeof(SkiaSharp.SKBitmap).Assembly.Location, // SkiaSharp.dll
             typeof(OpenTK.Toolkit).Assembly.Location, // OpenTK.dll
             typeof(StorybrewCommon.Scripting.Script).Assembly.Location // StorybrewCommon.dll
-        }.Concat(netRuntimeAssemblies).ToList();
+        }.Concat(RuntimeReferences.GetAssemblyPaths()).ToList();
         public static IEnumerable<string> DefaultAssemblies => defaultAssemblies;
 
         private List<string> importedAssemblies = new List<string>();

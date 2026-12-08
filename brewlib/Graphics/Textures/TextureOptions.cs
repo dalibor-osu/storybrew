@@ -1,10 +1,10 @@
 ﻿using Brewlib.Util;
 using BrewLib.Data;
 using OpenTK.Graphics.OpenGL;
+using SkiaSharp;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Drawing;
 using System.IO;
 using Tiny;
 using Tiny.Formats.Json;
@@ -39,14 +39,28 @@ namespace BrewLib.Graphics.Textures
             DrawState.CheckError("applying texture parameters");
         }
 
-        public void WithBitmap(Bitmap bitmap, Action<Bitmap> action)
+        /// <summary>
+        /// Calls the action with the bitmap as BGRA, premultiplied if these options require it, straight alpha otherwise.
+        /// </summary>
+        public void WithBitmap(SKBitmap bitmap, Action<SKBitmap> action)
         {
             if (PreMultiply)
             {
                 using (var pinned = BitmapHelper.Premultiply(bitmap))
                     action(pinned.Bitmap);
             }
-            else action(bitmap);
+            else
+            {
+                var bgraBitmap = BitmapHelper.ToBgraUnpremultiplied(bitmap, out var isCopy);
+                try
+                {
+                    action(bgraBitmap);
+                }
+                finally
+                {
+                    if (isCopy) bgraBitmap.Dispose();
+                }
+            }
         }
 
         public bool Equals(TextureOptions other)

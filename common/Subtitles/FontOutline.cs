@@ -1,6 +1,6 @@
-﻿using OpenTK;
+using OpenTK;
 using OpenTK.Graphics;
-using System.Drawing;
+using SkiaSharp;
 
 namespace StorybrewCommon.Subtitles
 {
@@ -14,26 +14,26 @@ namespace StorybrewCommon.Subtitles
         public bool Overlay => false;
         public Vector2 Measure() => new Vector2(Thickness * diagonal * 2);
 
-        public void Draw(Bitmap bitmap, Graphics textGraphics, Font font, StringFormat stringFormat, string text, float x, float y)
+        public void Draw(SKBitmap bitmap, SKCanvas textCanvas, FontRenderer font, string text, float x, float y)
         {
             if (Thickness < 1)
                 return;
 
-            using (var brush = new SolidBrush(System.Drawing.Color.FromArgb(Color.ToArgb())))
+            using (var paint = new SKPaint { Color = new SKColor((uint)Color.ToArgb()), IsAntialias = true })
                 for (var i = 1; i <= Thickness; i++)
                     if (i % 2 == 0)
                     {
-                        textGraphics.DrawString(text, font, brush, x - i * diagonal, y, stringFormat);
-                        textGraphics.DrawString(text, font, brush, x, y - i * diagonal, stringFormat);
-                        textGraphics.DrawString(text, font, brush, x + i * diagonal, y, stringFormat);
-                        textGraphics.DrawString(text, font, brush, x, y + i * diagonal, stringFormat);
+                        font.Draw(textCanvas, paint, text, x - i * diagonal, y);
+                        font.Draw(textCanvas, paint, text, x, y - i * diagonal);
+                        font.Draw(textCanvas, paint, text, x + i * diagonal, y);
+                        font.Draw(textCanvas, paint, text, x, y + i * diagonal);
                     }
                     else
                     {
-                        textGraphics.DrawString(text, font, brush, x - i, y - i, stringFormat);
-                        textGraphics.DrawString(text, font, brush, x - i, y + i, stringFormat);
-                        textGraphics.DrawString(text, font, brush, x + i, y + i, stringFormat);
-                        textGraphics.DrawString(text, font, brush, x + i, y - i, stringFormat);
+                        font.Draw(textCanvas, paint, text, x - i, y - i);
+                        font.Draw(textCanvas, paint, text, x - i, y + i);
+                        font.Draw(textCanvas, paint, text, x + i, y + i);
+                        font.Draw(textCanvas, paint, text, x + i, y - i);
                     }
         }
     }

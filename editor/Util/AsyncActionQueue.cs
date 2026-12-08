@@ -275,10 +275,15 @@ namespace StorybrewEditor.Util
 
                 if (!localThread.Join(millisecondsTimeout))
                 {
-                    Trace.WriteLine($"Aborting thread {localThread.Name}.");
-                    IntPtr handle = Native.OpenThread(0x0001, false, (uint)localThread.ManagedThreadId);
-                    Native.TerminateThread(handle, 1);
-                    Native.CloseHandle(handle);
+                    if (OperatingSystem.IsWindows())
+                    {
+                        Trace.WriteLine($"Aborting thread {localThread.Name}.");
+                        IntPtr handle = Native.OpenThread(0x0001, false, (uint)localThread.ManagedThreadId);
+                        Native.TerminateThread(handle, 1);
+                        Native.CloseHandle(handle);
+                    }
+                    // Threads can't be killed on other platforms, it's a background thread that will stop with the process
+                    else Trace.WriteLine($"Thread {localThread.Name} didn't stop in time, abandoning it.");
                 }
             }
         }

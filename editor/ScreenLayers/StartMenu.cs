@@ -116,21 +116,11 @@ namespace StorybrewEditor.ScreenLayers
                 },
             });
 
-            var sdkPath = Project.GetRuntimeRefDirectory();
-            if (Directory.Exists(sdkPath))
-            {
-                newProjectButton.OnClick += (sender, e) => Manager.Add(new NewProjectMenu());
-                openProjectButton.OnClick += (sender, e) => Manager.ShowOpenProject();
-            }
-            else
-            {
-                newProjectButton.Disabled = true;
-                openProjectButton.Disabled = true;
-
-                Trace.WriteLine($".NET SDK {RuntimeEnvironment.GetSystemVersion()} not found at {sdkPath},\n from {RuntimeEnvironment.GetRuntimeDirectory()}");
-                Manager.ShowMessage($".NET SDK 8.0.8 x64 (or more recent) is required, do you want to install it?",
-                    () => Process.Start(new ProcessStartInfo() { FileName = "https://dotnet.microsoft.com/en-us/download/dotnet/8.0", UseShellExecute = true }), true);
-            }
+            // Scripts are compiled against the .NET reference pack when installed, or against the runtime's own assemblies otherwise
+            newProjectButton.OnClick += (sender, e) => Manager.Add(new NewProjectMenu());
+            openProjectButton.OnClick += (sender, e) => Manager.ShowOpenProject();
+            if (!Scripting.RuntimeReferences.IsReferencePack)
+                Trace.WriteLine($".NET {Environment.Version} reference pack not found, scripts will be compiled against {Scripting.RuntimeReferences.Directory}");
 
             wikiButton.OnClick += (sender, e) => Process.Start(new ProcessStartInfo()
             {

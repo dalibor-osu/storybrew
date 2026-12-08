@@ -1,16 +1,94 @@
-﻿using System;
+﻿using SkiaSharp;
+using System;
+using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Runtime.InteropServices;
-using System.Drawing.Imaging;
 
 namespace Brewlib.Util
 {
+    /// <summary>
+    /// Bitmaps are handled as 32 bits BGRA (0xAARRGGBB when read as an int) with straight (unpremultiplied) alpha.
+    /// </summary>
     public static class BitmapHelper
     {
-        public static PinnedBitmap Blur(Bitmap source, int radius, double power)
+        public static SKImageInfo GetBgraInfo(int width, int height)
+            => new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Unpremul);
+
+        /// <summary>
+        /// Creates an empty premultiplied bitmap, the format SkiaSharp draws into.
+        /// Use <see cref="ToBgraUnpremultiplied"/> before reading its pixels as straight alpha.
+        /// </summary>
+        public static SKBitmap CreateDrawable(int width, int height)
+        {
+            var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
+            bitmap.Erase(SKColors.Transparent);
+            return bitmap;
+        }
+
+        /// <summary>
+        /// Decodes an image, returns null when the data isn't a supported image.
+        /// </summary>
+        public static SKBitmap Load(Stream stream)
+        {
+            using (var data = SKData.Create(stream))
+            using (var codec = data != null ? SKCodec.Create(data) : null)
+            {
+                if (codec == null)
+                    return null;
+
+                var info = GetBgraInfo(codec.Info.Width, codec.Info.Height);
+                var bitmap = new SKBitmap(info);
+                var result = codec.GetPixels(info, bitmap.GetPixels());
+                if (result != SKCodecResult.Success && result != SKCodecResult.IncompleteInput)
+                {
+                    Trace.WriteLine($"Image could not be decoded: {result}");
+                    bitmap.Dispose();
+                    return null;
+                }
+                return bitmap;
+            }
+        }
+
+        public static SKBitmap Load(string filename)
+        {
+            using (var stream = File.OpenRead(filename))
+                return Load(stream);
+        }
+
+        public static void SavePng(SKBitmap bitmap, string filename)
+        {
+            using (var stream = new FileStream(filename, FileMode.Create, FileAccess.Write))
+                if (!bitmap.Encode(stream, SKEncodedImageFormat.Png, 100))
+                    throw new IOException($"Failed to encode {filename}");
+        }
+
+        /// <summary>
+        /// Returns the bitmap itself when it is already BGRA with straight alpha, or a converted copy.
+        /// </summary>
+        public static SKBitmap ToBgraUnpremultiplied(SKBitmap bitmap, out bool isCopy)
+        {
+            if (bitmap.ColorType == SKColorType.Bgra8888 && (bitmap.AlphaType == SKAlphaType.Unpremul || bitmap.AlphaType == SKAlphaType.Opaque))
+            {
+                isCopy = false;
+                return bitmap;
+            }
+
+            isCopy = true;
+            var result = new SKBitmap(GetBgraInfo(bitmap.Width, bitmap.Height));
+            using (var pixmap = bitmap.PeekPixels())
+                if (!pixmap.ReadPixels(result.Info, result.GetPixels(), result.RowBytes, 0, 0))
+                {
+                    result.Dispose();
+                    throw new InvalidOperationException($"Failed to convert a {bitmap.ColorType}/{bitmap.AlphaType} bitmap");
+                }
+            return result;
+        }
+
+        public static PinnedBitmap Blur(SKBitmap source, int radius, double power)
             => Convolute(source, CalculateGaussianKernel(radius, power));
 
-        public static PinnedBitmap Premultiply(Bitmap source)
+        public static PinnedBitmap Premultiply(SKBitmap source)
         {
             var result = PinnedBitmap.FromBitmap(source);
 
@@ -57,7 +135,7 @@ namespace Brewlib.Util
             return kernel;
         }
 
-        public static PinnedBitmap Convolute(Bitmap source, double[,] kernel)
+        public static PinnedBitmap Convolute(SKBitmap source, double[,] kernel)
         {
             var kernelHeight = kernel.GetUpperBound(0) + 1;
             var kernelWidth = kernel.GetUpperBound(1) + 1;
@@ -128,7 +206,7 @@ namespace Brewlib.Util
             }
         }
 
-        public static PinnedBitmap ConvoluteAlpha(Bitmap source, double[,] kernel, Color color)
+        public static PinnedBitmap ConvoluteAlpha(SKBitmap source, double[,] kernel, Color color)
         {
             var kernelHeight = kernel.GetUpperBound(0) + 1;
             var kernelWidth = kernel.GetUpperBound(1) + 1;
@@ -185,106 +263,110 @@ namespace Brewlib.Util
             }
         }
 
-        public static Rectangle? FindTransparencyBounds(Bitmap source)
+        public static Rectangle? FindTransparencyBounds(SKBitmap source)
         {
-            var data = source.LockBits(new Rectangle(0, 0, source.Width, source.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-            var buffer = new byte[data.Height * data.Stride];
-            Marshal.Copy(data.Scan0, buffer, 0, buffer.Length);
-            source.UnlockBits(data);
-
-            int xMin = int.MaxValue, xMax = int.MinValue, yMin = int.MaxValue, yMax = int.MinValue;
-            var foundPixel = false;
-
-            for (var x = 0; x < data.Width; x++)
+            using (var pinned = PinnedBitmap.FromBitmap(source))
             {
-                var stop = false;
-                for (var y = 0; y < data.Height; y++)
+                var width = source.Width;
+                var height = source.Height;
+                var data = pinned.Data;
+                int alphaAt(int x, int y) => (data[y * width + x] >> 24) & 0xFF;
+
+                int xMin = int.MaxValue, xMax = int.MinValue, yMin = int.MaxValue, yMax = int.MinValue;
+                var foundPixel = false;
+
+                for (var x = 0; x < width; x++)
                 {
-                    var alpha = buffer[y * data.Stride + 4 * x + 3];
-                    if (alpha != 0)
-                    {
-                        xMin = x;
-                        stop = true;
-                        foundPixel = true;
-                        break;
-                    }
+                    var stop = false;
+                    for (var y = 0; y < height; y++)
+                        if (alphaAt(x, y) != 0)
+                        {
+                            xMin = x;
+                            stop = true;
+                            foundPixel = true;
+                            break;
+                        }
+                    if (stop) break;
                 }
-                if (stop) break;
-            }
 
-            if (!foundPixel)
-                return null;
+                if (!foundPixel)
+                    return null;
 
-            for (var y = 0; y < data.Height; y++)
-            {
-                var stop = false;
-                for (var x = xMin; x < data.Width; x++)
+                for (var y = 0; y < height; y++)
                 {
-                    var alpha = buffer[y * data.Stride + 4 * x + 3];
-                    if (alpha != 0)
-                    {
-                        yMin = y;
-                        stop = true;
-                        break;
-                    }
+                    var stop = false;
+                    for (var x = xMin; x < width; x++)
+                        if (alphaAt(x, y) != 0)
+                        {
+                            yMin = y;
+                            stop = true;
+                            break;
+                        }
+                    if (stop) break;
                 }
-                if (stop) break;
-            }
 
-            for (var x = data.Width - 1; x >= xMin; x--)
-            {
-                var stop = false;
-                for (var y = yMin; y < data.Height; y++)
+                for (var x = width - 1; x >= xMin; x--)
                 {
-                    var alpha = buffer[y * data.Stride + 4 * x + 3];
-                    if (alpha != 0)
-                    {
-                        xMax = x;
-                        stop = true;
-                        break;
-                    }
+                    var stop = false;
+                    for (var y = yMin; y < height; y++)
+                        if (alphaAt(x, y) != 0)
+                        {
+                            xMax = x;
+                            stop = true;
+                            break;
+                        }
+                    if (stop) break;
                 }
-                if (stop) break;
-            }
 
-            for (var y = data.Height - 1; y >= yMin; y--)
-            {
-                var stop = false;
-                for (var x = xMin; x <= xMax; x++)
+                for (var y = height - 1; y >= yMin; y--)
                 {
-                    var alpha = buffer[y * data.Stride + 4 * x + 3];
-                    if (alpha != 0)
-                    {
-                        yMax = y;
-                        stop = true;
-                        break;
-                    }
+                    var stop = false;
+                    for (var x = xMin; x <= xMax; x++)
+                        if (alphaAt(x, y) != 0)
+                        {
+                            yMax = y;
+                            stop = true;
+                            break;
+                        }
+                    if (stop) break;
                 }
-                if (stop) break;
-            }
 
-            return Rectangle.Intersect(Rectangle.FromLTRB(xMin - 1, yMin - 1, xMax + 2, yMax + 2), new Rectangle(0, 0, source.Width, source.Height));
+                return Rectangle.Intersect(Rectangle.FromLTRB(xMin - 1, yMin - 1, xMax + 2, yMax + 2), new Rectangle(0, 0, width, height));
+            }
         }
 
+        /// <summary>
+        /// A BGRA bitmap with straight alpha backed by a managed array (0xAARRGGBB per pixel).
+        /// </summary>
         public class PinnedBitmap : IDisposable
         {
             private GCHandle handle;
 
-            public readonly Bitmap Bitmap;
+            public readonly SKBitmap Bitmap;
             public readonly int[] Data;
 
             public PinnedBitmap(int width, int height)
             {
                 Data = new int[width * height];
                 handle = GCHandle.Alloc(Data, GCHandleType.Pinned);
-                Bitmap = new Bitmap(width, height, width * 4, PixelFormat.Format32bppArgb, handle.AddrOfPinnedObject());
+                Bitmap = new SKBitmap();
+                var info = GetBgraInfo(width, height);
+                if (!Bitmap.InstallPixels(info, handle.AddrOfPinnedObject(), info.RowBytes))
+                {
+                    handle.Free();
+                    throw new InvalidOperationException($"Failed to create a {width}x{height} bitmap");
+                }
             }
 
-            public static PinnedBitmap FromBitmap(Bitmap bitmap)
+            public static PinnedBitmap FromBitmap(SKBitmap bitmap)
             {
                 var result = new PinnedBitmap(bitmap.Width, bitmap.Height);
-                using (var graphics = Graphics.FromImage(result.Bitmap))
-                    graphics.DrawImage(bitmap, 0, 0);
+                using (var pixmap = bitmap.PeekPixels())
+                    if (!pixmap.ReadPixels(result.Bitmap.Info, result.Bitmap.GetPixels(), result.Bitmap.RowBytes, 0, 0))
+                    {
+                        result.Dispose();
+                        throw new InvalidOperationException($"Failed to read a {bitmap.ColorType}/{bitmap.AlphaType} bitmap");
+                    }
                 return result;
             }
 

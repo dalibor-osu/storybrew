@@ -2,7 +2,7 @@
 
     <PropertyGroup>
         <OutputType>Library</OutputType>
-        <TargetFramework>net8.0-windows</TargetFramework>
+        <TargetFramework>net11.0</TargetFramework>
         <RootNamespace>storyboard</RootNamespace>
         <AssemblyName>storyboard</AssemblyName>
         <Nullable>disable</Nullable>
@@ -10,8 +10,8 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <Reference Include="System.Drawing.Common">
-            <HintPath>..\..\System.Drawing.Common.dll</HintPath>
+        <Reference Include="SkiaSharp">
+            <HintPath>..\..\SkiaSharp.dll</HintPath>
         </Reference>
         <Reference Include="OpenTK">
             <HintPath>..\..\OpenTK.dll</HintPath>

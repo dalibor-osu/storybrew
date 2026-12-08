@@ -8,6 +8,9 @@ namespace StorybrewEditor.Util
     {
         public static string GetOsuExePath()
         {
+            if (!OperatingSystem.IsWindows())
+                return string.Empty;
+
             try
             {
                 using (var registryKey = Registry.ClassesRoot.OpenSubKey("osu\\DefaultIcon"))
@@ -36,7 +39,7 @@ namespace StorybrewEditor.Util
         {
             var osuPath = GetOsuExePath();
             if (string.IsNullOrEmpty(osuPath))
-                return Path.GetPathRoot(Environment.CurrentDirectory);
+                return getDefaultFolder();
 
             return Path.GetDirectoryName(osuPath);
         }
@@ -45,11 +48,17 @@ namespace StorybrewEditor.Util
         {
             var osuPath = GetOsuExePath();
             if (string.IsNullOrEmpty(osuPath))
-                return Path.GetPathRoot(Environment.CurrentDirectory);
+                return getDefaultFolder();
 
             var osuFolder = Path.GetDirectoryName(osuPath);
             var songsFolder = Path.Combine(osuFolder, "Songs");
             return Directory.Exists(songsFolder) ? songsFolder : osuFolder;
         }
+
+        /// <summary>
+        /// Where to start looking for osu! when it isn't installed (or not on Windows, where it usually runs through Wine).
+        /// </summary>
+        private static string getDefaultFolder()
+            => OperatingSystem.IsWindows() ? Path.GetPathRoot(Environment.CurrentDirectory) : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     }
 }

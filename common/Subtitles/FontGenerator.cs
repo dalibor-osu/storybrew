@@ -1,14 +1,13 @@
-﻿using BrewLib.Util;
+﻿using BrewLib.Graphics.Text;
+using BrewLib.Util;
 using OpenTK;
 using OpenTK.Graphics;
+using SkiaSharp;
 using StorybrewCommon.Storyboarding;
 using StorybrewCommon.Util;
 using System.Diagnostics;
-using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
-using System.Drawing.Text;
 using Tiny;
+using BitmapHelper = Brewlib.Util.BitmapHelper;
 
 namespace StorybrewCommon.Subtitles
 {
@@ -102,103 +101,109 @@ namespace StorybrewCommon.Subtitles
 
             float offsetX = 0, offsetY = 0;
             int baseWidth, baseHeight, width, height;
-            using (var graphics = Graphics.FromHwnd(IntPtr.Zero))
-            using (var stringFormat = new StringFormat(StringFormat.GenericTypographic))
-            using (var textBrush = new SolidBrush(Color.FromArgb(description.Color.ToArgb())))
-            using (var fontCollection = new PrivateFontCollection())
+            var typeface = loadTypeface(fontPath, description.FontStyle);
+            using (typeface == SKTypeface.Default ? null : typeface)
+            using (var font = new FontRenderer(typeface, description.FontSize * TextGenerator.PointsToPixels, description.FontStyle))
+            using (var textPaint = new SKPaint { Color = new SKColor((uint)description.Color.ToArgb()), IsAntialias = true })
             {
-                graphics.TextRenderingHint = TextRenderingHint.AntiAlias;
-                stringFormat.Alignment = StringAlignment.Center;
-                stringFormat.FormatFlags = StringFormatFlags.FitBlackBox | StringFormatFlags.MeasureTrailingSpaces | StringFormatFlags.NoClip;
+                var measuredSize = font.Measure(text);
+                baseWidth = (int)Math.Ceiling(measuredSize.X);
+                baseHeight = (int)Math.Ceiling(measuredSize.Y);
 
-                FontFamily fontFamily = null;
-                if (File.Exists(fontPath))
+                var effectsWidth = 0f;
+                var effectsHeight = 0f;
+                foreach (var effect in effects)
                 {
-                    fontCollection.AddFontFile(fontPath);
-                    fontFamily = fontCollection.Families[0];
+                    var effectSize = effect.Measure();
+                    effectsWidth = Math.Max(effectsWidth, effectSize.X);
+                    effectsHeight = Math.Max(effectsHeight, effectSize.Y);
                 }
+                width = (int)Math.Ceiling(baseWidth + effectsWidth + description.Padding.X * 2);
+                height = (int)Math.Ceiling(baseHeight + effectsHeight + description.Padding.Y * 2);
 
-                var dpiScale = 96f / graphics.DpiY;
-                var fontStyle = description.FontStyle;
-                using (var font = fontFamily != null ? new Font(fontFamily, description.FontSize * dpiScale, fontStyle) : new Font(fontPath, description.FontSize * dpiScale, fontStyle))
+                var paddingX = description.Padding.X + effectsWidth * 0.5f;
+                var paddingY = description.Padding.Y + effectsHeight * 0.5f;
+                var textX = paddingX + measuredSize.X * 0.5f;
+                var textY = paddingY;
+
+                offsetX = -paddingX;
+                offsetY = -paddingY;
+
+                if (text.Length == 1 && char.IsWhiteSpace(text[0]) || width == 0 || height == 0)
+                    return new FontTexture(null, offsetX, offsetY, baseWidth, baseHeight, width, height);
+
+                using (var bitmap = BitmapHelper.CreateDrawable(width, height))
                 {
-                    var measuredSize = graphics.MeasureString(text, font, 0, stringFormat);
-                    baseWidth = (int)Math.Ceiling(measuredSize.Width);
-                    baseHeight = (int)Math.Ceiling(measuredSize.Height);
-
-                    var effectsWidth = 0f;
-                    var effectsHeight = 0f;
-                    foreach (var effect in effects)
+                    using (var textCanvas = new SKCanvas(bitmap))
                     {
-                        var effectSize = effect.Measure();
-                        effectsWidth = Math.Max(effectsWidth, effectSize.X);
-                        effectsHeight = Math.Max(effectsHeight, effectSize.Y);
-                    }
-                    width = (int)Math.Ceiling(baseWidth + effectsWidth + description.Padding.X * 2);
-                    height = (int)Math.Ceiling(baseHeight + effectsHeight + description.Padding.Y * 2);
-
-                    var paddingX = description.Padding.X + effectsWidth * 0.5f;
-                    var paddingY = description.Padding.Y + effectsHeight * 0.5f;
-                    var textX = paddingX + measuredSize.Width * 0.5f;
-                    var textY = paddingY;
-
-                    offsetX = -paddingX;
-                    offsetY = -paddingY;
-
-                    if (text.Length == 1 && char.IsWhiteSpace(text[0]) || width == 0 || height == 0)
-                        return new FontTexture(null, offsetX, offsetY, baseWidth, baseHeight, width, height);
-
-                    using (var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb))
-                    {
-                        using (var textGraphics = Graphics.FromImage(bitmap))
+                        if (description.Debug)
                         {
-                            textGraphics.TextRenderingHint = graphics.TextRenderingHint;
-                            textGraphics.SmoothingMode = SmoothingMode.HighQuality;
-                            textGraphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-
-                            if (description.Debug)
-                            {
-                                var r = new Random(textureCache.Count);
-                                textGraphics.Clear(Color.FromArgb(r.Next(100, 255), r.Next(100, 255), r.Next(100, 255)));
-                            }
-
-                            foreach (var effect in effects)
-                                if (!effect.Overlay)
-                                    effect.Draw(bitmap, textGraphics, font, stringFormat, text, textX, textY);
-                            if (!description.EffectsOnly)
-                                textGraphics.DrawString(text, font, textBrush, textX, textY, stringFormat);
-                            foreach (var effect in effects)
-                                if (effect.Overlay)
-                                    effect.Draw(bitmap, textGraphics, font, stringFormat, text, textX, textY);
-
-                            if (description.Debug)
-                                using (var pen = new Pen(Color.FromArgb(255, 0, 0)))
-                                {
-                                    textGraphics.DrawLine(pen, textX, textY, textX, textY + baseHeight);
-                                    textGraphics.DrawLine(pen, textX - baseWidth * 0.5f, textY, textX + baseWidth * 0.5f, textY);
-                                }
+                            var r = new Random(textureCache.Count);
+                            textCanvas.Clear(new SKColor((byte)r.Next(100, 255), (byte)r.Next(100, 255), (byte)r.Next(100, 255)));
                         }
 
-                        var bounds = description.TrimTransparency ? BitmapHelper.FindTransparencyBounds(bitmap) : null;
-                        if (bounds != null && bounds != new Rectangle(0, 0, bitmap.Width, bitmap.Height))
+                        foreach (var effect in effects)
+                            if (!effect.Overlay)
+                                effect.Draw(bitmap, textCanvas, font, text, textX, textY);
+                        if (!description.EffectsOnly)
+                            font.Draw(textCanvas, textPaint, text, textX, textY);
+                        foreach (var effect in effects)
+                            if (effect.Overlay)
+                                effect.Draw(bitmap, textCanvas, font, text, textX, textY);
+
+                        if (description.Debug)
+                            using (var pen = new SKPaint { Color = new SKColor(255, 0, 0), Style = SKPaintStyle.Stroke, StrokeWidth = 1 })
+                            {
+                                textCanvas.DrawLine(textX, textY, textX, textY + baseHeight, pen);
+                                textCanvas.DrawLine(textX - baseWidth * 0.5f, textY, textX + baseWidth * 0.5f, textY, pen);
+                            }
+                    }
+
+                    using (var straightBitmap = BitmapHelper.ToBgraUnpremultiplied(bitmap, out _))
+                    {
+                        var bounds = description.TrimTransparency ? BitmapHelper.FindTransparencyBounds(straightBitmap) : null;
+                        if (bounds != null && bounds != new System.Drawing.Rectangle(0, 0, straightBitmap.Width, straightBitmap.Height))
                         {
                             var trimBounds = bounds.Value;
-                            using (var trimmedBitmap = new Bitmap(trimBounds.Width, trimBounds.Height))
+                            using (var trimmedBitmap = new SKBitmap())
                             {
+                                if (!straightBitmap.ExtractSubset(trimmedBitmap, new SKRectI(trimBounds.Left, trimBounds.Top, trimBounds.Right, trimBounds.Bottom)))
+                                    throw new InvalidOperationException($"Failed to trim {trimBounds} from a {straightBitmap.Width}x{straightBitmap.Height} bitmap");
+
                                 offsetX += trimBounds.Left;
                                 offsetY += trimBounds.Top;
                                 width = trimmedBitmap.Width;
                                 height = trimmedBitmap.Height;
-                                using (var trimGraphics = Graphics.FromImage(trimmedBitmap))
-                                    trimGraphics.DrawImage(bitmap, 0, 0, trimBounds, GraphicsUnit.Pixel);
-                                BrewLib.Util.Misc.WithRetries(() => trimmedBitmap.Save(bitmapPath, ImageFormat.Png));
+                                BrewLib.Util.Misc.WithRetries(() => BitmapHelper.SavePng(trimmedBitmap, bitmapPath));
                             }
                         }
-                        else BrewLib.Util.Misc.WithRetries(() => bitmap.Save(bitmapPath, ImageFormat.Png));
+                        else BrewLib.Util.Misc.WithRetries(() => BitmapHelper.SavePng(straightBitmap, bitmapPath));
                     }
                 }
             }
             return new FontTexture(Path.Combine(Directory, filename), offsetX, offsetY, baseWidth, baseHeight, width, height);
+        }
+
+        /// <summary>
+        /// Loads a font file, or a system font when fontPath isn't a file.
+        /// </summary>
+        private static SKTypeface loadTypeface(string fontPath, FontStyle fontStyle)
+        {
+            if (File.Exists(fontPath))
+                return SKTypeface.FromFile(fontPath) ?? throw new InvalidDataException($"{fontPath} isn't a supported font");
+
+            var skStyle = new SKFontStyle(
+                (fontStyle & FontStyle.Bold) != 0 ? SKFontStyleWeight.Bold : SKFontStyleWeight.Normal,
+                SKFontStyleWidth.Normal,
+                (fontStyle & FontStyle.Italic) != 0 ? SKFontStyleSlant.Italic : SKFontStyleSlant.Upright);
+
+            var typeface = SKFontManager.Default.MatchFamily(fontPath, skStyle);
+            if (typeface == null)
+            {
+                Trace.WriteLine($"Font \"{fontPath}\" not found, using the default font");
+                typeface = SKTypeface.FromFamilyName(null, skStyle) ?? SKTypeface.Default;
+            }
+            return typeface;
         }
 
         internal void HandleCache(TinyToken cachedFontRoot)
@@ -238,7 +243,9 @@ namespace StorybrewCommon.Subtitles
 
         private bool matches(TinyToken cachedFontRoot)
         {
-            if (cachedFontRoot.Value<string>("FontPath") == description.FontPath &&
+            // Textures generated by another renderer (GDI+ before SkiaSharp) have different metrics and are regenerated
+            if (cachedFontRoot.Value<string>("Renderer") == renderer &&
+                cachedFontRoot.Value<string>("FontPath") == description.FontPath &&
                 cachedFontRoot.Value<int>("FontSize") == description.FontSize &&
                 MathUtil.FloatEquals(cachedFontRoot.Value<float>("ColorR"), description.Color.R, 0.00001f) &&
                 MathUtil.FloatEquals(cachedFontRoot.Value<float>("ColorG"), description.Color.G, 0.00001f) &&
@@ -322,8 +329,11 @@ namespace StorybrewCommon.Subtitles
             return true;
         }
 
+        private const string renderer = "SkiaSharp";
+
         internal TinyObject ToTinyObject() => new TinyObject
         {
+            { "Renderer", renderer },
             { "FontPath", PathHelper.WithStandardSeparators(description.FontPath) },
             { "FontSize", description.FontSize },
             { "ColorR", description.Color.R },

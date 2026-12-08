@@ -1,9 +1,7 @@
-﻿using OpenTK;
+using Brewlib.Util;
+using OpenTK;
 using OpenTK.Graphics;
-using StorybrewCommon.Util;
-using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
+using SkiaSharp;
 
 namespace StorybrewCommon.Subtitles
 {
@@ -40,21 +38,16 @@ namespace StorybrewCommon.Subtitles
         public bool Overlay => false;
         public Vector2 Measure() => new Vector2(Radius * 2);
 
-        public void Draw(Bitmap bitmap, Graphics textGraphics, Font font, StringFormat stringFormat, string text, float x, float y)
+        public void Draw(SKBitmap bitmap, SKCanvas textCanvas, FontRenderer font, string text, float x, float y)
         {
             if (Radius < 1)
                 return;
 
-            using (var blurSource = new Bitmap(bitmap.Width, bitmap.Height, PixelFormat.Format32bppArgb))
+            using (var blurSource = BitmapHelper.CreateDrawable(bitmap.Width, bitmap.Height))
             {
-                using (var brush = new SolidBrush(System.Drawing.Color.White))
-                using (var graphics = Graphics.FromImage(blurSource))
-                {
-                    graphics.TextRenderingHint = textGraphics.TextRenderingHint;
-                    graphics.SmoothingMode = SmoothingMode.HighQuality;
-                    graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    graphics.DrawString(text, font, brush, x, y, stringFormat);
-                }
+                using (var paint = new SKPaint { Color = SKColors.White, IsAntialias = true })
+                using (var canvas = new SKCanvas(blurSource))
+                    font.Draw(canvas, paint, text, x, y);
 
                 if (kernel == null)
                 {
@@ -64,7 +57,7 @@ namespace StorybrewCommon.Subtitles
                 }
 
                 using (var blurredBitmap = BitmapHelper.ConvoluteAlpha(blurSource, kernel, System.Drawing.Color.FromArgb(Color.ToArgb())))
-                    textGraphics.DrawImage(blurredBitmap.Bitmap, 0, 0);
+                    textCanvas.DrawBitmap(blurredBitmap.Bitmap, 0, 0);
             }
         }
     }

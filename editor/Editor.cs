@@ -24,7 +24,10 @@ namespace StorybrewEditor
     public class Editor : IDisposable
     {
         public GameWindow Window { get; }
-        public readonly FormsWindow FormsWindow;
+        /// <summary>
+        /// The native window handle, used to parent native dialogs.
+        /// </summary>
+        public readonly IntPtr WindowHandle;
 
         private readonly FrameClock clock = new FrameClock();
         public FrameTimeSource TimeSource => clock;
@@ -41,7 +44,7 @@ namespace StorybrewEditor
         public Editor(GameWindow window)
         {
             Window = window;
-            FormsWindow = new FormsWindow(window.GetWindowHandle());
+            WindowHandle = window.GetWindowHandle();
         }
 
         public void Initialize(ScreenLayer initialLayer = null)
@@ -264,16 +267,6 @@ namespace StorybrewEditor
             overlayCamera.VirtualHeight = (int)(height * Math.Max(1024f / width, 768f / height));
             overlayCamera.VirtualWidth = width * overlayCamera.VirtualHeight / height;
             overlay.Size = new Vector2(overlayCamera.VirtualWidth, overlayCamera.VirtualHeight);
-        }
-    }
-
-    public class FormsWindow : System.Windows.Forms.IWin32Window
-    {
-        public IntPtr Handle { get; }
-
-        public FormsWindow(IntPtr handle)
-        {
-            Handle = handle;
         }
     }
 }

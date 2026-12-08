@@ -1,0 +1,69 @@
+﻿using ManagedBass;
+using ManagedBass.Fx;
+using System.Diagnostics;
+
+namespace BrewLib.Audio
+{
+    public class AudioStreamPush : AudioChannel
+    {
+        private int stream;
+        private int decodeStream;
+
+        private readonly int bytesPerSample;
+
+        internal AudioStreamPush(AudioManager manager, int frequency, int channels) : base(manager)
+        {
+            bytesPerSample = sizeof(short);
+
+            var flags = BassFlags.Decode;
+            if (channels == 1) flags |= BassFlags.Mono;
+
+            decodeStream = Bass.CreateStream(frequency, channels, flags, StreamProcedureType.Push);
+            if (decodeStream == 0)
+            {
+                Trace.WriteLine($"Failed to create push audio stream: {Bass.LastError}");
+                return;
+            }
+
+            stream = BassFx.TempoCreate(decodeStream, BassFlags.Default);
+            Bass.ChannelSetAttribute(stream, ChannelAttribute.TempoUseQuickAlgorithm, 1);
+            Bass.ChannelSetAttribute(stream, ChannelAttribute.TempoOverlapMilliseconds, 4);
+            Bass.ChannelSetAttribute(stream, ChannelAttribute.TempoSequenceMilliseconds, 30);
+            // BASS_ATTRIB_TEMPO_OPTION_OLDPOS https://www.un4seen.com/forum/?topic=20482.msg145282#msg145282
+            Bass.ChannelSetAttribute(stream, (ChannelAttribute)0x10017, 1);
+
+            Channel = stream;
+        }
+
+        public void PushData(short[] data, int sampleCount)
+            => Bass.StreamPutData(decodeStream, data, sampleCount * bytesPerSample);
+
+        #region IDisposable Support
+
+        private bool disposedValue = false;
+
+        protected override void Dispose(bool disposing)
+        {
+            if (!disposedValue)
+            {
+                if (disposing)
+                {
+                }
+                if (stream != 0)
+                {
+                    Bass.StreamFree(stream);
+                    stream = 0;
+                }
+                if (decodeStream != 0)
+                {
+                    Bass.StreamFree(decodeStream);
+                    decodeStream = 0;
+                }
+                disposedValue = true;
+            }
+            base.Dispose(disposing);
+        }
+
+        #endregion
+    }
+}

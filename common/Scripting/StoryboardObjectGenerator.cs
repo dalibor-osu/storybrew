@@ -6,7 +6,6 @@ using StorybrewCommon.Subtitles;
 using StorybrewCommon.Subtitles.Parsers;
 using StorybrewCommon.Util;
 using System.Diagnostics;
-using System.Drawing;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -102,14 +101,14 @@ namespace StorybrewCommon.Scripting
 
                     try
                     {
-                        bitmaps.Add(path, bitmap = BrewLib.Util.Misc.WithRetries(() => (Bitmap)Image.FromFile(alternatePath)));
+                        bitmaps.Add(path, bitmap = BrewLib.Util.Misc.WithRetries(() => Bitmap.FromFile(alternatePath)));
                     }
                     catch (FileNotFoundException e)
                     {
                         throw new FileNotFoundException(path, e);
                     }
                 }
-                else bitmaps.Add(path, bitmap = BrewLib.Util.Misc.WithRetries(() => (Bitmap)Image.FromFile(path)));
+                else bitmaps.Add(path, bitmap = BrewLib.Util.Misc.WithRetries(() => Bitmap.FromFile(path)));
             }
             return bitmap;
         }

@@ -54,7 +54,9 @@ namespace StorybrewEditor.ScreenLayers.Util
                 });
             })
             { Name = $"Loading ({title}, {action.Method.Name})", IsBackground = true, };
-            thread.SetApartmentState(ApartmentState.STA);
+            // WinForms dialogs need an STA thread, apartments don't exist elsewhere
+            if (OperatingSystem.IsWindows())
+                thread.SetApartmentState(ApartmentState.STA);
             thread.Start();
 
             base.Load();

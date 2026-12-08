@@ -1,7 +1,7 @@
 ﻿using OpenTK.Graphics.OpenGL;
 using System;
 using System.Collections.Generic;
-using System.Reflection;
+using System.Linq;
 
 namespace BrewLib.Graphics
 {
@@ -20,37 +20,50 @@ namespace BrewLib.Graphics
         public DepthState Depth = DepthState.Default2d;
         public PointSpriteState PointSprite = PointSpriteState.Default;
 
-        private static readonly List<FieldInfo> fields = new List<FieldInfo>(typeof(RenderStates).GetFields());
-        private static readonly Dictionary<Type, RenderState> currentStates = new Dictionary<Type, RenderState>();
+        // The states last applied, per state type. Applied in field declaration order, which the reflection-based
+        // version used to follow; this runs for every sprite drawn, so the fields are read directly.
+        private static BlendingFactorState currentBlendingFactor;
+        private static BlendingEquationState currentBlendingEquation;
+        private static CullFaceState currentCullFace;
+        private static DepthState currentDepth;
+        private static PointSpriteState currentPointSprite;
 
         public void Apply()
         {
             var flushed = false;
-            foreach (var field in fields)
-            {
-                if (field.IsStatic)
-                    continue;
-
-                var newState = (RenderState)field.GetValue(this);
-
-                if (currentStates.TryGetValue(field.FieldType, out RenderState currentState) && currentState.Equals(newState))
-                    continue;
-
-                if (!flushed)
-                {
-                    DrawState.FlushRenderer();
-                    flushed = true;
-                }
-
-                newState.Apply();
-                currentStates[field.FieldType] = newState;
-            }
+            apply(BlendingFactor, ref currentBlendingFactor, ref flushed);
+            apply(BlendingEquation, ref currentBlendingEquation, ref flushed);
+            apply(CullFace, ref currentCullFace, ref flushed);
+            apply(Depth, ref currentDepth, ref flushed);
+            apply(PointSprite, ref currentPointSprite, ref flushed);
         }
 
-        public override string ToString() => string.Join("\n", currentStates.Values);
+        private static void apply<T>(T newState, ref T currentState, ref bool flushed) where T : class, RenderState
+        {
+            if (currentState != null && currentState.Equals((object)newState))
+                return;
+
+            if (!flushed)
+            {
+                DrawState.FlushRenderer();
+                flushed = true;
+            }
+
+            newState.Apply();
+            currentState = newState;
+        }
+
+        public override string ToString()
+            => string.Join("\n", new RenderState[] { currentBlendingFactor, currentBlendingEquation, currentCullFace, currentDepth, currentPointSprite }.Where(s => s != null));
 
         public static void ClearStateCache()
-            => currentStates.Clear();
+        {
+            currentBlendingFactor = null;
+            currentBlendingEquation = null;
+            currentCullFace = null;
+            currentDepth = null;
+            currentPointSprite = null;
+        }
     }
 
     public class BlendingFactorState : RenderState, IEquatable<BlendingFactorState>

@@ -271,10 +271,41 @@ namespace StorybrewEditor.Storyboarding
             using (var stream = new ByteCounterStream())
             using (var writer = new StreamWriter(stream, Project.Encoding))
             {
-                foreach (var sbo in storyboardObjects)
+                // Few objects (usually nested segments, which already write their contents in parallel): write them directly
+                if (storyboardObjects.Count < 64)
+                {
+                    foreach (var sbo in storyboardObjects)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        sbo.WriteOsb(writer, exportSettings, osbLayer, null, token);
+                    }
+                    return (int)stream.Length;
+                }
+
+                // Objects are turned into text in parallel, then written in order through the same writer:
+                // the count depends on when the writer flushes, which only depends on the text going through it.
+                const int batchSize = 256;
+                var texts = new string[Math.Min(batchSize, storyboardObjects.Count)];
+                var options = new ParallelOptions { CancellationToken = token, };
+                for (var batchStart = 0; batchStart < storyboardObjects.Count; batchStart += batchSize)
                 {
                     token.ThrowIfCancellationRequested();
-                    sbo.WriteOsb(writer, exportSettings, osbLayer, null, token);
+
+                    var count = Math.Min(batchSize, storyboardObjects.Count - batchStart);
+                    Parallel.For(0, count, options, index =>
+                    {
+                        using (var objectWriter = new StringWriter(writer.FormatProvider))
+                        {
+                            storyboardObjects[batchStart + index].WriteOsb(objectWriter, exportSettings, osbLayer, null, token);
+                            texts[index] = objectWriter.ToString();
+                        }
+                    });
+
+                    for (var index = 0; index < count; index++)
+                    {
+                        writer.Write(texts[index]);
+                        texts[index] = null;
+                    }
                 }
 
                 return (int)stream.Length;

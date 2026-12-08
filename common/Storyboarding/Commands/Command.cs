@@ -97,7 +97,63 @@ namespace StorybrewCommon.Storyboarding.Commands
         }
 
         public virtual void WriteOsb(TextWriter writer, ExportSettings exportSettings, StoryboardTransform transform, int indentation)
-            => writer.WriteLine(new string(' ', indentation) + ToOsbString(exportSettings, transform));
+        {
+            if (overridesToOsbString(GetType()))
+            {
+                writer.WriteLine(new string(' ', indentation) + ToOsbString(exportSettings, transform));
+                return;
+            }
+
+            // Writes the same text as ToOsbString without assembling it from intermediate strings:
+            // exports and size estimates do this for every command.
+            Span<char> startTime = stackalloc char[64];
+            Span<char> endTime = stackalloc char[64];
+            Span<char> easing = stackalloc char[16];
+            startTime = formatTime(StartTime, exportSettings, startTime);
+            endTime = formatTime(EndTime, exportSettings, endTime);
+            if (!((int)Easing).TryFormat(easing, out var easingLength, default, exportSettings.NumberFormat))
+                throw new InvalidOperationException("Easing doesn't fit");
+
+            var tranformedStartValue = transform != null ? GetTransformedStartValue(transform) : StartValue;
+            var tranformedEndValue = transform != null ? GetTransformedEndValue(transform) : EndValue;
+            var startValueString = tranformedStartValue.ToOsbString(exportSettings);
+            var endValueString = (ExportEndValue ? tranformedEndValue : tranformedStartValue).ToOsbString(exportSettings);
+
+            for (var i = 0; i < indentation; i++)
+                writer.Write(' ');
+            writer.Write(Identifier);
+            writer.Write(',');
+            writer.Write(easing[..easingLength]);
+            writer.Write(',');
+            writer.Write(startTime);
+            writer.Write(',');
+            if (!startTime.SequenceEqual(endTime))
+                writer.Write(endTime);
+            writer.Write(',');
+            writer.Write(startValueString);
+            if (startValueString != endValueString)
+            {
+                writer.Write(',');
+                writer.Write(endValueString);
+            }
+            writer.WriteLine();
+        }
+
+        /// <summary>
+        /// Formats a time like ToOsbString: as a double either way, truncated to an int first unless UseFloatForTime is set.
+        /// </summary>
+        private static Span<char> formatTime(double time, ExportSettings exportSettings, Span<char> buffer)
+        {
+            var value = exportSettings.UseFloatForTime ? time : (int)time;
+            if (!value.TryFormat(buffer, out var length, default, exportSettings.NumberFormat))
+                return value.ToString(exportSettings.NumberFormat).ToCharArray();
+            return buffer[..length];
+        }
+
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, bool> toOsbStringOverrides = new();
+        private static bool overridesToOsbString(Type type)
+            => toOsbStringOverrides.GetOrAdd(type, t =>
+                t.GetMethod(nameof(ToOsbString), [typeof(ExportSettings), typeof(StoryboardTransform)])?.DeclaringType != typeof(Command<TValue>));
 
         public override string ToString()
             => ToOsbString(ExportSettings.Default, null);

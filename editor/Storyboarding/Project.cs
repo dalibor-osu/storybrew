@@ -175,6 +175,48 @@ namespace StorybrewEditor.Storyboarding
             FrameStats = newFrameStats ?? FrameStats;
         }
 
+        #region Sprite textures
+
+        // Where each sprite texture path was found, so drawing doesn't build full paths for every sprite on every frame
+        private readonly Dictionary<string, (Texture2dRegion Texture, string FullPath)> spriteTextures = new();
+        private TextureContainer spriteTexturesContainer;
+        private string spriteTexturesMapsetPath;
+
+        /// <summary>
+        /// Finds a sprite texture in the mapset folder, then in the project's asset library.
+        /// Returns null when it can't be found; throws IOException when it can't be read right now (that isn't cached).
+        /// Main thread only.
+        /// </summary>
+        public Texture2dRegion GetSpriteTexture(string texturePath, out string fullPath)
+        {
+            var container = TextureContainer;
+            if (!ReferenceEquals(container, spriteTexturesContainer) || !ReferenceEquals(mapsetPath, spriteTexturesMapsetPath))
+            {
+                spriteTextures.Clear();
+                spriteTexturesContainer = container;
+                spriteTexturesMapsetPath = mapsetPath;
+            }
+
+            if (spriteTextures.TryGetValue(texturePath, out var entry))
+            {
+                fullPath = entry.FullPath;
+                return entry.Texture;
+            }
+
+            fullPath = Path.Combine(MapsetPath, texturePath);
+            var texture = container.Get(fullPath);
+            if (texture == null)
+            {
+                fullPath = Path.Combine(ProjectAssetFolderPath, texturePath);
+                texture = container.Get(fullPath);
+            }
+
+            spriteTextures[texturePath] = (texture, fullPath);
+            return texture;
+        }
+
+        #endregion
+
         private void reloadTextures()
         {
             TextureContainer?.Dispose();

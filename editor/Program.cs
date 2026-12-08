@@ -85,6 +85,7 @@ namespace StorybrewEditor
 #endif
             Settings = new Settings();
             Updater.NotifyEditorRun();
+            new Thread(() => Scripting.ScriptCompiler.WarmUp(Storyboarding.Project.DefaultAssemblies)) { Name = "Script compiler warm-up", IsBackground = true, Priority = ThreadPriority.BelowNormal, }.Start();
 
             var displayDevice = findDisplayDevice();
 

@@ -10,10 +10,32 @@
 
         public override string GetTexturePathAt(double time)
         {
-            var dotIndex = TexturePath.LastIndexOf('.');
-            if (dotIndex < 0) return TexturePath + GetFrameAt(time);
+            var frame = GetFrameAt(time);
+            var texturePath = TexturePath;
 
-            return TexturePath.Substring(0, dotIndex) + GetFrameAt(time) + TexturePath.Substring(dotIndex, TexturePath.Length - dotIndex);
+            // Frame paths are built once: the editor asks for them on every frame it draws
+            var cache = framePathCache;
+            if (cache == null || !ReferenceEquals(cache.TexturePath, texturePath) || cache.Paths.Length != FrameCount)
+            {
+                if (FrameCount <= 0 || FrameCount > 65536)
+                    return buildFramePath(texturePath, frame);
+                framePathCache = cache = new FramePathCache(texturePath, new string[FrameCount]);
+            }
+            if (frame >= cache.Paths.Length)
+                return buildFramePath(texturePath, frame);
+
+            return cache.Paths[frame] ??= buildFramePath(texturePath, frame);
+        }
+
+        private FramePathCache framePathCache;
+        private sealed record FramePathCache(string TexturePath, string[] Paths);
+
+        private static string buildFramePath(string texturePath, int frame)
+        {
+            var dotIndex = texturePath.LastIndexOf('.');
+            if (dotIndex < 0) return texturePath + frame;
+
+            return texturePath.Substring(0, dotIndex) + frame + texturePath.Substring(dotIndex, texturePath.Length - dotIndex);
         }
 
         public int GetFrameAt(double time)

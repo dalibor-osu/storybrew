@@ -54,13 +54,36 @@ namespace StorybrewCommon.Storyboarding
 
         public IEnumerable<ICommand> Commands => commands;
         public int CommandCount => commands.Count;
-        public int CommandCost => commands.Sum(c => c.Cost);
+        // Cached because the editor reads them for every sprite on every frame; cleared when commands are added or a group ends
+        private int commandCost = -1;
+        public int CommandCost
+        {
+            get
+            {
+                var cost = commandCost;
+                if (cost < 0)
+                    commandCost = cost = commands.Sum(c => c.Cost);
+                return cost;
+            }
+        }
 
         public bool HasIncompatibleCommands =>
             (moveTimeline.HasCommands && (moveXTimeline.HasCommands || moveYTimeline.HasCommands)) ||
             (scaleTimeline.HasCommands && scaleVecTimeline.HasCommands);
 
-        public bool HasOverlappedCommands =>
+        private int hasOverlappedCommands = -1;
+        public bool HasOverlappedCommands
+        {
+            get
+            {
+                var value = hasOverlappedCommands;
+                if (value < 0)
+                    hasOverlappedCommands = value = computeHasOverlappedCommands() ? 1 : 0;
+                return value == 1;
+            }
+        }
+
+        private bool computeHasOverlappedCommands() =>
             moveTimeline.HasOverlap ||
             moveXTimeline.HasOverlap ||
             moveYTimeline.HasOverlap ||
@@ -136,32 +159,23 @@ namespace StorybrewCommon.Storyboarding
             {
                 if (fadeTimeline.HasCommands)
                 {
-                    bool isZero(CommandDecimal value) => value == .0;
-                    bool isNoOp(CommandDecimal startValue, CommandDecimal endValue) => startValue == .0 && endValue == .0;
-
-                    if (fadeTimeline.FindStartEdge(isZero, isNoOp, out var startEdge))
+                    if (fadeTimeline.FindStartEdge(isZeroDecimal, isNoOpDecimal, out var startEdge))
                         displayStartTime = Math.Max(displayStartTime, startEdge);
-                    if (fadeTimeline.FindEndEdge(isZero, isNoOp, out var endEdge))
+                    if (fadeTimeline.FindEndEdge(isZeroDecimal, isNoOpDecimal, out var endEdge))
                         displayEndTime = Math.Min(displayEndTime, endEdge);
                 }
                 if (scaleTimeline.HasCommands)
                 {
-                    bool isZero(CommandDecimal value) => value == .0;
-                    bool isNoOp(CommandDecimal startValue, CommandDecimal endValue) => startValue == .0 && endValue == .0;
-
-                    if (scaleTimeline.FindStartEdge(isZero, isNoOp, out var startEdge))
+                    if (scaleTimeline.FindStartEdge(isZeroDecimal, isNoOpDecimal, out var startEdge))
                         displayStartTime = Math.Max(displayStartTime, startEdge);
-                    if (scaleTimeline.FindEndEdge(isZero, isNoOp, out var endEdge))
+                    if (scaleTimeline.FindEndEdge(isZeroDecimal, isNoOpDecimal, out var endEdge))
                         displayEndTime = Math.Min(displayEndTime, endEdge);
                 }
                 if (scaleVecTimeline.HasCommands)
                 {
-                    bool isZero(CommandScale value) => value.X == .0 || value.Y == .0;
-                    bool isNoOp(CommandScale startValue, CommandScale endValue) => startValue.X == .0 && endValue.X == .0 || startValue.Y == .0 && endValue.Y == .0;
-
-                    if (scaleVecTimeline.FindStartEdge(isZero, isNoOp, out var startEdge))
+                    if (scaleVecTimeline.FindStartEdge(isZeroScale, isNoOpScale, out var startEdge))
                         displayStartTime = Math.Max(displayStartTime, startEdge);
-                    if (scaleVecTimeline.FindEndEdge(isZero, isNoOp, out var endEdge))
+                    if (scaleVecTimeline.FindEndEdge(isZeroScale, isNoOpScale, out var endEdge))
                         displayEndTime = Math.Min(displayEndTime, endEdge);
                 }
             }
@@ -169,8 +183,15 @@ namespace StorybrewCommon.Storyboarding
             displayEndTime = Math.Min(displayEndTime, commandsEndTime);
         }
 
+        private static readonly Func<CommandDecimal, bool> isZeroDecimal = value => value == .0;
+        private static readonly Func<CommandDecimal, CommandDecimal, bool> isNoOpDecimal = (startValue, endValue) => startValue == .0 && endValue == .0;
+        private static readonly Func<CommandScale, bool> isZeroScale = value => value.X == .0 || value.Y == .0;
+        private static readonly Func<CommandScale, CommandScale, bool> isNoOpScale = (startValue, endValue) => startValue.X == .0 && endValue.X == .0 || startValue.Y == .0 && endValue.Y == .0;
+
         private void clearStartEndTimes()
         {
+            commandCost = -1;
+            hasOverlappedCommands = -1;
             commandsStartTime = double.MaxValue;
             commandsEndTime = double.MinValue;
             displayStartTime = double.MinValue;
@@ -179,7 +200,6 @@ namespace StorybrewCommon.Storyboarding
 
         public OsbSprite()
         {
-            initializeDisplayTimelines();
             InitialPosition = DefaultPosition;
         }
 
@@ -266,6 +286,8 @@ namespace StorybrewCommon.Storyboarding
         {
             currentCommandGroup.EndGroup();
             currentCommandGroup = null;
+            commandCost = -1;
+            hasOverlappedCommands = -1;
 
             endDisplayGroup();
         }
@@ -327,7 +349,21 @@ namespace StorybrewCommon.Storyboarding
 
         #region Display 
 
-        private readonly List<(Predicate<ICommand> Condition, CommandTimeline Timeline)> displayTimelines = [];
+        // Shared by all sprites: which timeline each command goes to
+        private static readonly (Predicate<ICommand> Condition, Func<OsbSprite, CommandTimeline> Timeline)[] displayTimelines =
+        [
+            (c => c is MoveCommand, s => s.moveTimeline),
+            (c => c is MoveXCommand, s => s.moveXTimeline),
+            (c => c is MoveYCommand, s => s.moveYTimeline),
+            (c => c is ScaleCommand, s => s.scaleTimeline),
+            (c => c is VScaleCommand, s => s.scaleVecTimeline),
+            (c => c is RotateCommand, s => s.rotateTimeline),
+            (c => c is FadeCommand, s => s.fadeTimeline),
+            (c => c is ColorCommand, s => s.colorTimeline),
+            (c => c is ParameterCommand { StartValue.Type: ParameterType.AdditiveBlending }, s => s.additiveTimeline),
+            (c => c is ParameterCommand { StartValue.Type: ParameterType.FlipHorizontal }, s => s.flipHTimeline),
+            (c => c is ParameterCommand { StartValue.Type: ParameterType.FlipVertical }, s => s.flipVTimeline),
+        ];
 
         private readonly CommandTimeline<CommandPosition> moveTimeline = new();
         private readonly CommandTimeline<CommandDecimal> moveXTimeline = new();
@@ -350,44 +386,29 @@ namespace StorybrewCommon.Storyboarding
         public CommandParameter FlipHAt(double time) => flipHTimeline.ValueAtTime(time);
         public CommandParameter FlipVAt(double time) => flipVTimeline.ValueAtTime(time);
 
-        private void initializeDisplayTimelines()
-        {
-            displayTimelines.Add(new(c => c is MoveCommand, moveTimeline));
-            displayTimelines.Add(new(c => c is MoveXCommand, moveXTimeline));
-            displayTimelines.Add(new(c => c is MoveYCommand, moveYTimeline));
-            displayTimelines.Add(new(c => c is ScaleCommand, scaleTimeline));
-            displayTimelines.Add(new(c => c is VScaleCommand, scaleVecTimeline));
-            displayTimelines.Add(new(c => c is RotateCommand, rotateTimeline));
-            displayTimelines.Add(new(c => c is FadeCommand, fadeTimeline));
-            displayTimelines.Add(new(c => c is ColorCommand, colorTimeline));
-            displayTimelines.Add(new(c => c is ParameterCommand { StartValue.Type: ParameterType.AdditiveBlending }, additiveTimeline));
-            displayTimelines.Add(new(c => c is ParameterCommand { StartValue.Type: ParameterType.FlipHorizontal }, flipHTimeline));
-            displayTimelines.Add(new(c => c is ParameterCommand { StartValue.Type: ParameterType.FlipVertical }, flipVTimeline));
-        }
-
         private void addDisplayCommand(ICommand command)
         {
             foreach (var (checkCondition, timeline) in displayTimelines)
                 if (checkCondition(command))
-                    timeline.Add(command);
+                    timeline(this).Add(command);
         }
 
         private void startDisplayGroup(LoopCommand loopCommand)
         {
             foreach (var (_, timeline) in displayTimelines)
-                timeline.StartGroup(loopCommand);
+                timeline(this).StartGroup(loopCommand);
         }
 
         private void startDisplayGroup(TriggerCommand triggerCommand)
         {
             foreach (var (_, timeline) in displayTimelines)
-                timeline.StartGroup(triggerCommand);
+                timeline(this).StartGroup(triggerCommand);
         }
 
         private void endDisplayGroup()
         {
             foreach (var (_, timeline) in displayTimelines)
-                timeline.EndGroup();
+                timeline(this).EndGroup();
         }
 
         #endregion

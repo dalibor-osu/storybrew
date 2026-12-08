@@ -148,44 +148,71 @@ namespace StorybrewCommon.Storyboarding.Display
             };
         }
 
+        // The edge searches visit results as if they were stably sorted by start time (ties keep the channel order),
+        // without materializing and sorting them: they only need the first relevant result in that order.
+
         public bool FindStartEdge(Func<TValue, bool> isZero, Func<TValue, TValue, bool> isNoOp, out double startEdge)
         {
-            startEdge = double.MaxValue;
-            foreach (var result in channels.SelectMany(c => c.CommandResults).OrderBy(c => c.StartTime))
-            {
-                if (isNoOp(result.StartValue, result.EndValue))
-                    continue;
-
-                if (isZero(result.StartValue))
+            // The first result that isn't a no-op, in ascending start time order, decides the edge
+            var found = false;
+            var first = default(CommandResult<TValue>);
+            foreach (var channel in channels)
+                foreach (var result in channel.CommandResults)
                 {
-                    startEdge = double.Min(startEdge, result.StartTime);
-                    return true;
+                    if (found && result.StartTime.CompareTo(first.StartTime) >= 0)
+                        continue;
+                    if (isNoOp(result.StartValue, result.EndValue))
+                        continue;
+
+                    first = result;
+                    found = true;
                 }
-                break;
+
+            startEdge = double.MaxValue;
+            if (found && isZero(first.StartValue))
+            {
+                startEdge = double.Min(startEdge, first.StartTime);
+                return true;
             }
             return false;
         }
 
         public bool FindEndEdge(Func<TValue, bool> isZero, Func<TValue, TValue, bool> isNoOp, out double endEdge)
         {
-            endEdge = double.MinValue;
-            foreach (var result in channels.SelectMany(c => c.CommandResults).OrderByDescending(c => c.StartTime))
-            {
-                if (endEdge == double.MinValue)
+            // The first result that isn't a no-op, in descending start time order, decides whether there is an edge
+            var found = false;
+            var last = default(CommandResult<TValue>);
+            var lastIndex = -1;
+            var index = 0;
+            foreach (var channel in channels)
+                foreach (var result in channel.CommandResults)
                 {
-                    if (isNoOp(result.StartValue, result.EndValue))
-                        continue;
+                    if ((!found || result.StartTime.CompareTo(last.StartTime) > 0) && !isNoOp(result.StartValue, result.EndValue))
+                    {
+                        last = result;
+                        lastIndex = index;
+                        found = true;
+                    }
+                    index++;
+                }
 
-                    if (isZero(result.EndValue))
-                        endEdge = double.Max(endEdge, result.EndTime);
-                    else return false;
-                }
-                else
+            endEdge = double.MinValue;
+            if (!found || !isZero(last.EndValue))
+                return false;
+
+            endEdge = double.Max(endEdge, last.EndTime);
+
+            // While we've found an end edge, an earlier overlapping command may delay it:
+            // that is every result coming after it in descending start time order
+            index = 0;
+            foreach (var channel in channels)
+                foreach (var result in channel.CommandResults)
                 {
-                    // While we've found an end edge, an ealier overlapping command may delay it
-                    endEdge = double.Max(endEdge, result.EndTime);
+                    var order = result.StartTime.CompareTo(last.StartTime);
+                    if (order < 0 || (order == 0 && index > lastIndex))
+                        endEdge = double.Max(endEdge, result.EndTime);
+                    index++;
                 }
-            }
             return endEdge != double.MinValue;
         }
 

@@ -19,6 +19,8 @@ namespace StorybrewEditor.Storyboarding
         public readonly static RenderStates AlphaBlendStates = new RenderStates();
         public readonly static RenderStates AdditiveStates = new RenderStates() { BlendingFactor = new BlendingFactorState(BlendingMode.Additive), };
 
+        private static readonly OrientedBoundingBoxValue widescreenStoryboardBoundsObb = new OrientedBoundingBoxValue(OsuHitObject.WidescreenStoryboardBounds);
+
         public void Draw(DrawContext drawContext, Camera camera, Box2 bounds, float opacity, StoryboardTransform transform, Project project, FrameStats frameStats)
             => Draw(drawContext, camera, bounds, opacity, transform, project, frameStats, this);
 
@@ -56,15 +58,10 @@ namespace StorybrewEditor.Storyboarding
             if (sprite.FlipVAt(time)) scale.Y = -scale.Y;
 
             Texture2dRegion texture;
-            var fullPath = Path.Combine(project.MapsetPath, sprite.GetTexturePathAt(time));
+            string fullPath;
             try
             {
-                texture = project.TextureContainer.Get(fullPath);
-                if (texture == null)
-                {
-                    fullPath = Path.Combine(project.ProjectAssetFolderPath, sprite.GetTexturePathAt(time));
-                    texture = project.TextureContainer.Get(fullPath);
-                }
+                texture = project.GetSpriteTexture(sprite.GetTexturePathAt(time), out fullPath);
             }
             catch (IOException)
             {
@@ -98,8 +95,8 @@ namespace StorybrewEditor.Storyboarding
             {
                 var size = texture.Size * scale;
 
-                var spriteObb = new OrientedBoundingBox(position, origin * scale, size.X, size.Y, rotation);
-                if (spriteObb.Intersects(OsuHitObject.WidescreenStoryboardBounds))
+                var spriteObb = new OrientedBoundingBoxValue(position, origin * scale, size.X, size.Y, rotation);
+                if (spriteObb.Intersects(widescreenStoryboardBoundsObb))
                 {
                     frameStats.EffectiveCommandCount += sprite.CommandCost;
 

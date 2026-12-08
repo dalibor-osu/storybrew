@@ -352,6 +352,13 @@ namespace StorybrewEditor.UserInterface.Components
             if (solutionFolder == root)
                 solutionFolder = Path.GetDirectoryName(effect.Path);
 
+            var textEditor = ((string)Program.Settings.TextEditor ?? string.Empty).Trim();
+            if (textEditor.Length > 0)
+            {
+                openWithTextEditor(textEditor, Program.Settings.TextEditorArguments, effect.Path, solutionFolder);
+                return;
+            }
+
             var paths = new List<string>()
             {
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Microsoft VS Code", "bin", "code"),
@@ -402,8 +409,37 @@ namespace StorybrewEditor.UserInterface.Components
                     Trace.WriteLine($"Could not open vscode:\n{e}");
                 }
             }
-            Manager.ScreenLayerManager.ShowMessage($"Visual Studio Code could not be found, do you want to install it?\n(You may have to restart after installing)",
+            Manager.ScreenLayerManager.ShowMessage($"Visual Studio Code could not be found, do you want to install it?\n(You may have to restart after installing)\n\nYou can also choose another text editor in the Settings tab.",
                     () => Process.Start(new ProcessStartInfo() { FileName = "https://code.visualstudio.com/", UseShellExecute = true }), true);
+        }
+
+        /// <summary>
+        /// Opens a script with the text editor chosen in the settings.
+        /// {file} and {folder} in the arguments are replaced by the script's path and its project folder.
+        /// </summary>
+        private void openWithTextEditor(string textEditor, string argumentsTemplate, string filePath, string folderPath)
+        {
+            var arguments = string.IsNullOrWhiteSpace(argumentsTemplate) ? Settings.DefaultTextEditorArguments : argumentsTemplate.Trim();
+            if (!arguments.Contains("{file}") && !arguments.Contains("{folder}"))
+                arguments += " " + Settings.DefaultTextEditorArguments;
+            arguments = arguments.Replace("{file}", filePath).Replace("{folder}", folderPath);
+
+            Trace.WriteLine($"Opening text editor with \"{textEditor}\" {arguments}");
+
+            // Started directly first (finds commands on the PATH), then through the shell on Windows (finds .cmd and .bat files)
+            var attempts = OperatingSystem.IsWindows() ? new[] { false, true } : new[] { false };
+            foreach (var useShellExecute in attempts)
+                try
+                {
+                    Process.Start(new ProcessStartInfo(textEditor, arguments) { UseShellExecute = useShellExecute })?.Dispose();
+                    return;
+                }
+                catch (Exception e)
+                {
+                    Trace.WriteLine($"Could not open the text editor (UseShellExecute={useShellExecute}): {e.Message}");
+                }
+
+            Manager.ScreenLayerManager.ShowMessage($"Could not start the text editor \"{textEditor}\".\nMake sure the path or command is correct, you can change it in the Settings tab.");
         }
 
         private static string getEffectDetails(Effect effect)

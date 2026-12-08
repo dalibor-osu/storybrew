@@ -3,6 +3,7 @@ using BrewLib.Util;
 using OpenTK;
 using StorybrewEditor.ScreenLayers;
 using StorybrewEditor.Storyboarding;
+using System;
 using System.Diagnostics;
 
 namespace StorybrewEditor.UserInterface.Components
@@ -21,6 +22,8 @@ namespace StorybrewEditor.UserInterface.Components
             this.project = project;
 
             Button referencedAssemblyButton, floatingPointTimeButton, helpButton;
+            PathSelector textEditorSelector;
+            Textbox textEditorArgumentsTextbox;
             Label dimLabel;
             Slider dimSlider;
 
@@ -86,6 +89,25 @@ namespace StorybrewEditor.UserInterface.Components
                                 Checked = project.ExportSettings.UseFloatForTime,
                                 Tooltip = "A storyboard exported with this option enabled\nwill only be compatible with lazer",
                             },
+                            new LinearLayout(manager)
+                            {
+                                StyleName = "condensed",
+                                FitChildren = true,
+                                Children = new Widget[]
+                                {
+                                    textEditorSelector = new PathSelector(manager, PathSelectorMode.OpenFile)
+                                    {
+                                        LabelText = "Text editor (empty: VS Code)",
+                                        Filter = OperatingSystem.IsWindows() ? "Programs (*.exe;*.cmd;*.bat)|*.exe;*.cmd;*.bat|All files (*.*)|*.*" : "All files|*",
+                                        Tooltip = "Program used to open scripts:\na path, or a command such as kate, gedit or notepad++.\nLeave empty to use Visual Studio Code.",
+                                    },
+                                    textEditorArgumentsTextbox = new Textbox(manager)
+                                    {
+                                        LabelText = "Text editor arguments",
+                                        Tooltip = "{file} is replaced by the script's path,\n{folder} by the project folder.",
+                                    },
+                                }
+                            },
                         }
                     }
                 },
@@ -103,6 +125,22 @@ namespace StorybrewEditor.UserInterface.Components
                 dimLabel.Text = $"Dim ({project.DimFactor:p})";
             };
             floatingPointTimeButton.OnValueChanged += (sender, e) => project.ExportSettings.UseFloatForTime = floatingPointTimeButton.Checked;
+
+            textEditorSelector.Value = Program.Settings.TextEditor;
+            textEditorSelector.OnValueCommited += (sender, e) =>
+            {
+                Program.Settings.TextEditor.Set((textEditorSelector.Value ?? string.Empty).Trim());
+                Program.Settings.Save();
+            };
+            textEditorArgumentsTextbox.Value = Program.Settings.TextEditorArguments;
+            textEditorArgumentsTextbox.OnValueCommited += (sender, e) =>
+            {
+                var arguments = (textEditorArgumentsTextbox.Value ?? string.Empty).Trim();
+                if (arguments.Length == 0)
+                    textEditorArgumentsTextbox.Value = arguments = Settings.DefaultTextEditorArguments;
+                Program.Settings.TextEditorArguments.Set(arguments);
+                Program.Settings.Save();
+            };
         }
 
         protected override void Dispose(bool disposing)

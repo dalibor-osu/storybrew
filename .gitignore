@@ -3,6 +3,7 @@
 
 .vs/
 *.tmp
+.idea
 
 packages/*
 !packages/repositories.config

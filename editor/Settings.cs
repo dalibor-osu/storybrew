@@ -19,6 +19,17 @@ namespace StorybrewEditor
         public readonly Setting<bool> FitStoryboard = new Setting<bool>(false);
         public readonly Setting<bool> ShowStats = new Setting<bool>(false);
         public readonly Setting<bool> VerboseVsCode = new Setting<bool>(false);
+
+        /// <summary>
+        /// The program scripts are opened with (a path or a command on the PATH). Empty uses Visual Studio Code.
+        /// </summary>
+        public readonly Setting<string> TextEditor = new Setting<string>("");
+
+        /// <summary>
+        /// Arguments passed to <see cref="TextEditor"/>, {file} is replaced by the script's path and {folder} by its project folder.
+        /// </summary>
+        public readonly Setting<string> TextEditorArguments = new Setting<string>(DefaultTextEditorArguments);
+        public const string DefaultTextEditorArguments = "\"{file}\"";
         public readonly Setting<int> EffectThreads = new Setting<int>(0);
         public readonly Setting<string> TimeCopyFormat = new Setting<string>(@"h\:mm\:ss\.ff");
 

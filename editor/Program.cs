@@ -25,6 +25,7 @@ namespace StorybrewEditor
     {
         public const string Name = "storybrew editor";
         public const string Repository = "Damnae/storybrew";
+        public const string ForkRepository = "dalibor-osu/storybrew";
         public static Version Version => Assembly.GetExecutingAssembly().GetName().Version;
         public static string FullName => $"{Name} {Version} ({Repository})";
         public static string DiscordUrl = $"https://discord.gg/0qfFOucX93QDNVN7";

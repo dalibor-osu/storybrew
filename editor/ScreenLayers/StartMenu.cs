@@ -22,12 +22,11 @@ namespace StorybrewEditor.ScreenLayers
         private Button closeButton;
 
         private LinearLayout bottomRightLayout;
-        private Button discordButton;
         private Button wikiButton;
 
         private LinearLayout bottomLayout;
         private Button updateButton;
-        private Label versionLabel;
+        private Button forkButton;
 
         public override void Load()
         {
@@ -77,12 +76,6 @@ namespace StorybrewEditor.ScreenLayers
                 Fill = true,
                 Children = new Widget[]
                 {
-                    discordButton = new Button(WidgetManager)
-                    {
-                        StyleName = "small",
-                        Text = "Join Discord",
-                        AnchorFrom = BoxAlignment.Centre,
-                    },
                     wikiButton = new Button(WidgetManager)
                     {
                         StyleName = "small",
@@ -107,10 +100,11 @@ namespace StorybrewEditor.ScreenLayers
                         StyleName = "small",
                         Disabled = true,
                     },
-                    versionLabel = new Label(WidgetManager)
+                    forkButton = new Button(WidgetManager)
                     {
                         StyleName = "small",
-                        Text = Program.FullName,
+                        Text = $"Unofficial fork · {Program.ForkRepository}",
+                        Tooltip = $"This is a fork of storybrew by Damnae ({Program.Repository}).\nClick to open the fork on GitHub.",
                         AnchorFrom = BoxAlignment.Centre,
                     },
                 },
@@ -127,7 +121,7 @@ namespace StorybrewEditor.ScreenLayers
                 FileName = $"https://github.com/{Program.Repository}/wiki",
                 UseShellExecute = true
             });
-            discordButton.OnClick += (sender, e) => Process.Start(new ProcessStartInfo() { FileName = Program.DiscordUrl, UseShellExecute = true });
+            forkButton.OnClick += (sender, e) => Process.Start(new ProcessStartInfo() { FileName = $"https://github.com/{Program.ForkRepository}", UseShellExecute = true });
             closeButton.OnClick += (sender, e) => Exit();
             checkLatestVersion();
         }
@@ -137,7 +131,7 @@ namespace StorybrewEditor.ScreenLayers
             base.Resize(width, height);
             mainLayout.Pack(300);
             bottomLayout.Pack(600);
-            bottomRightLayout.Pack((1024 - bottomLayout.Width) / 2);
+            bottomRightLayout.Pack();
         }
 
         private void checkLatestVersion()
@@ -219,7 +213,6 @@ namespace StorybrewEditor.ScreenLayers
                         }
                         else
                         {
-                            versionLabel.Tooltip = $"Recent changes:\n\n{description.TrimEnd('\n')}";
                             updateButton.Displayed = false;
                         }
                         bottomLayout.Pack(600);
@@ -235,8 +228,7 @@ namespace StorybrewEditor.ScreenLayers
         {
             Trace.WriteLine($"Error while retrieving latest release information: {exception.Message}");
 
-            versionLabel.Text = $"Could not retrieve latest release information:\n{exception.Message}\n\n{versionLabel.Text}";
-
+            updateButton.Tooltip = $"Could not retrieve latest release information:\n{exception.Message}";
             updateButton.Text = "See latest release";
             updateButton.OnClick += (sender, e) => Updater.OpenLastestReleasePage();
             updateButton.Disabled = false;
